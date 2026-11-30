@@ -123,9 +123,13 @@ details[open] > summary { margin-bottom: 6px; }
 .hero { background: #164f82; color: white; padding: 19px; }
 .hero .sub { color: #e4f0fc; }
 .chart { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; }
-.bar { display: grid; grid-template-rows: 72px auto; align-items: end; min-height: auto; padding: 2px; border: 0; border-radius: 5px; font-size: 12px; }
+.bar { display: grid; grid-template-rows: 72px 1.3em; align-items: end; min-width: 0; min-height: auto; padding: 2px 0; border: 0; border-radius: 5px; font-size: clamp(9px, 2.8vw, 12px); }
+.bar span { justify-self: center; line-height: 1.3; white-space: nowrap; }
 .bar i { height: var(--h); width: 75%; margin: auto auto 0; border-radius: 4px 4px 0 0; background: #4388d9; display: block; }
 .bar.active { box-shadow: inset 0 0 0 1px #91b5db; }
+@media (max-width: 420px) {
+  .chart { column-gap: 1px; }
+}
 .rank { width: 100%; text-align: left; justify-content: space-between; }
 .memo { white-space: pre-wrap; overflow-wrap: anywhere; }
 .goal progress { width: 100%; accent-color: var(--blue); }
@@ -1012,7 +1016,7 @@ function settingsScreen() {
       '<p>まとめ入力では、税込基本施術売上は「個別に入力した料金の合計 ＋ 残り時間の概算（初期設定は税込3,600円／60分）」です。個別分は合計施術時間に含まれ、二重に足しません。</p>'+
       '<p>報酬は税込基本施術売上を基に計算し、指名・オプション報酬を加え、利用料・材料費を引きます。振り返り・目標用の売上は税込基本施術売上÷1.10で、指名料・オプション料金は含みません。</p>'+
       '<p>顧客の名前・電話番号などはメモに入れないでください。記録は端末のブラウザに保存されます。機種変更・ブラウザ変更時はJSONで引き継いでください。</p>','guide')+
-    '<p class="sub">© 2026 B面（Bside）｜<a href="https://blackpepper-bside.github.io/terms.html">利用規約</a></p>'+'<p class="sub version">施術ログ＋ Ver.1.6 ｜ B面</p>';
+    '<p class="sub">© 2026 B面（Bside）｜<a href="https://blackpepper-bside.github.io/terms.html">利用規約</a></p>'+'<p class="sub version">施術ログ＋ Ver.1.6.1 ｜ B面</p>';
 }
 function render() {
   const openedEntry=[...app.querySelectorAll('.entry-panel details[open]')].map(el=>{
