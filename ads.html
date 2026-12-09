@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="施術ログ＋Free">
-<title>施術ログ＋Free | B面</title>
+<title>施術ログ＋Free</title>
 <style>
 :root {
   font-family: system-ui, -apple-system, sans-serif;
@@ -31,7 +31,7 @@ header { background: #fff; border-bottom: 1px solid #e5eaf0; }
 .wrap { max-width: 650px; margin: auto; padding-inline: 14px; }
 .brand { min-height: 62px; display: flex; align-items: center; gap: 10px; padding-inline: 18px; }
 .brand strong { font-size: 22px; font-weight: 750; }
-.brand .mark { color: var(--muted); font-size: 13px; }
+.brand .app-icon { border-radius: 8px; flex: none; }
 main { padding-top: 15px; padding-bottom: calc(95px + env(safe-area-inset-bottom)); }
 h1, h2, h3, p, dl, dd { margin: 0; }
 h1, h2 { font-size: 18px; line-height: 1.4; }
@@ -116,7 +116,33 @@ details[open] > summary { margin-bottom: 6px; }
 .day-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 13px; }
 .day-legend li { display: inline-flex; align-items: center; gap: 5px; }
 .day small { font-size: 12px; font-weight: 500; }
-.day.work { background: var(--soft); border-color: #d5e3f0; }
+.day.work { background: var(--shift-background,var(--soft)); border-color: #d5e3f0; print-color-adjust: exact; }
+.store-legend { display: grid; gap: 4px; }
+.store-legend strong { color: var(--muted); font-size: 13px; }
+.store-legend li { max-width: 100%; overflow-wrap: anywhere; }
+.store-swatch { flex: 0 0 14px; width: 14px; height: 14px; border: 1px solid #adbccc; border-radius: 3px; print-color-adjust: exact; }
+.store-palette { border: 1px solid #e2e7ed; border-radius: 9px; padding: 0 10px; background: #fff; }
+.store-palette > summary { min-height: 44px; padding: 11px 0; font-weight: 700; }
+.store-palette > summary .store-swatch { display: inline-block; vertical-align: -2px; margin: 0 3px 0 5px; }
+.store-palette [data-palette-name] { font-weight: 500; }
+.palette-content { display: grid; gap: 12px; padding-bottom: 10px; }
+.palette-preview { display: flex; align-items: center; gap: 12px; color: #24374c; }
+.palette-preview .day { flex: 0 0 51px; border: 1px solid #d5e3f0; font-weight: 650; }
+.pastel-grid { min-width: 0; border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
+.pastel-grid legend { font-weight: 700; margin-bottom: 6px; }
+.pastel-option { position: relative; display: block; cursor: pointer; }
+.pastel-option input[type=radio] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.pastel-tile { display: grid; text-align: center; gap: 3px; font-size: .8125rem; overflow-wrap: anywhere; color: #24374c; }
+.pastel-sample { display: grid; place-items: center; min-height: 36px; border: 1px solid #aebcca; border-radius: 7px; }
+.pastel-sample > span { visibility: hidden; font-size: 1rem; font-weight: 900; }
+.pastel-option input:checked + .pastel-tile { font-weight: 750; }
+.pastel-option input:checked + .pastel-tile .pastel-sample { box-shadow: inset 0 0 0 2px var(--dark); }
+.pastel-option input:checked + .pastel-tile .pastel-sample > span { visibility: visible; }
+.pastel-option input:focus-visible + .pastel-tile { outline: 3px solid #347ec3; outline-offset: 1px; border-radius: 7px; }
+.palette-custom { border-top: 1px solid #e2e7ed; padding-top: 6px; }
+.palette-custom > summary { min-height: 42px; padding: 9px 0; font-size: .875rem; }
+.palette-custom input[type=color] { width: 76px; min-height: 44px; padding: 5px; cursor: pointer; }
+@media (min-width: 590px) { .pastel-grid { grid-template-columns: repeat(4,minmax(0,1fr)); } }
 .day.off { background: #f2f4f6; }
 .day.today { border-color: var(--blue); }
 .day.active { border-color: var(--blue); outline: 2px solid var(--blue); outline-offset: -2px; }
@@ -198,7 +224,7 @@ dialog::backdrop { background: #192b407a; }
 </style>
 </head>
 <body>
-<header><div class="wrap brand"><strong>施術ログ＋</strong><span class="mark">B面</span></div></header>
+<header><div class="wrap brand"><img class="app-icon" src="./icon-192.png" width="36" height="36" alt=""><strong>施術ログ＋Free</strong></div></header>
 <main id="app" class="wrap" data-ads="true"></main>
 <div id="notice" class="notice" role="status" aria-live="polite"></div>
 <nav class="nav" aria-label="メインメニュー"><div class="wrap">
@@ -263,8 +289,27 @@ function optionalSum(values) {
 const completeSum = values => values.includes(null)?null:sum(values,v=>v);
 const uid = () => crypto.randomUUID?.() ?? 'r'+Date.now().toString(36)+Math.random().toString(36).slice(2);
 const legacyOptions = () => [{id:'mattress',name:'プレミアムマットレス',share:0}];
+const storePalette = ['#deecfb','#fbe3ec','#dff2e7','#f9edcb','#eee5f9','#f9e7d8'];
+const storeColorOK = value => typeof value==='string' && value.length===7 && /^#[0-9a-f]{6}$/i.test(value);
+function defaultStoreColor(name,index) {
+  const canonical=name.normalize('NFKC').trim().replace(/\s/g,'').toUpperCase();
+  return storePalette[canonical==='店舗A'?0:canonical==='店舗B'?1:index%storePalette.length];
+}
+function storeBackground(value) {
+  const rgb=[1,3,5].map(i=>parseInt(value.slice(i,i+2),16));
+  const blend=t=>rgb.map(c=>Math.round(c+(255-c)*t));
+  const luminance=channels=>channels.map(c=>c/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
+    .reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],0);
+  let low=0,high=1;
+  if(luminance(rgb)>=.79)return value.toLowerCase();
+  for(let i=0;i<12;i++){
+    const t=(low+high)/2;
+    if(luminance(blend(t))>=.79)high=t;else low=t;
+  }
+  return '#'+blend(high).map(c=>c.toString(16).padStart(2,'0')).join('');
+}
 function initialState() {
-  return {format:STORAGE_KEY,version:1,stores:[{id:'store1',name:'店舗A'}],settings:{base:3600,facility:212,material:108,personal:0,gender:0,options:legacyOptions()},rates:{},days:{},deposits:{},history:{},carry:null,goals:[],showGoals:true,holidays:[0,6],holidayDates:[],hidden:[],campaigns:[]};
+  return {format:STORAGE_KEY,version:1,stores:[{id:'store1',name:'店舗A',color:storePalette[0]}],settings:{base:3600,facility:212,material:108,personal:0,gender:0,options:legacyOptions()},rates:{},days:{},deposits:{},history:{},carry:null,goals:[],showGoals:true,holidays:[0,6],holidayDates:[],hidden:[],campaigns:[]};
 }
 function snapshot(state,date) {
   return {...structuredClone(state.settings),rate:state.rates[date.slice(0,7)]??null};
@@ -396,6 +441,10 @@ function validateState(s) {
   const ids=s.stores.map(o=>o?.id);
   check(new Set(ids).size===ids.length&&s.stores.every(o=>obj(o)&&idOK(o.id)&&textOK(o.name)&&o.name.trim()&&(o.archived===undefined||typeof o.archived==='boolean')));
   check(activeStores(s).length>0);
+  s.stores.forEach((store,index)=>{
+    // Earlier 施術ログ＋ backups have no color. Preserve all data and derive a default.
+    store.color=storeColorOK(store.color)?storeBackground(store.color):defaultStoreColor(store.name,index);
+  });
   validateSettings(s.settings);
   check(obj(s.rates)&&Object.entries(s.rates).every(([m,v])=>validMonth(m)&&finite(v,0,100)));
   check(obj(s.days)&&obj(s.deposits)&&obj(s.history));
@@ -668,6 +717,12 @@ function updateEstimate() {
   document.querySelectorAll('[data-entry]').forEach(el=>el.querySelector('[data-estimate]').innerHTML=estimateHTML(draft.entries[+el.dataset.entry]));
   if($('daily-live'))$('daily-live').innerHTML=dailyEstimateHTML();
 }
+function calendarBackground(stores) {
+  if(!stores.length)return '';
+  const colors=stores.map(s=>s.color);
+  if(colors.length===1)return colors[0];
+  return 'linear-gradient(90deg,'+colors.map((color,i)=>color+' '+(i/colors.length*100)+'% '+((i+1)/colors.length*100)+'%').join(',')+')';
+}
 const treatmentDot = kind => '<span class="treatment-dot dot-'+kind+'" aria-hidden="true"></span>';
 function calendar() {
   const start=weekday(month+'-01');
@@ -681,16 +736,22 @@ function calendar() {
     const status=off?'off':rows.length?'work':'empty';
     const minutes=sum(rows,row=>row.minutes);
     const pay=rows.length?completeSum(rows.map(row=>row.pay)):null;
-    const details=rows.length?record.entries.filter(e=>!filterStore||e.store===filterStore).flatMap(e=>e.details):[];
+    const displayed=rows.length?record.entries.filter(e=>!filterStore||e.store===filterStore):[];
+    const storeIds=new Set(displayed.map(e=>e.store));
+    const stores=state.stores.filter(s=>storeIds.has(s.id));
+    const background=stores.length?' style="--shift-background:'+calendarBackground(stores)+'"':'';
+    const details=displayed.flatMap(e=>e.details);
     const dots=details.length?'<span class="day-dots" aria-hidden="true">'+details.map(item=>treatmentDot(item.kind)).join('')+'</span>':'';
     const detailCount=details.length
       ? ' 個別記録 '+Object.entries(kinds).map(([kind,label])=>label+qty(details.filter(item=>item.kind===kind).length)).join('、')
       : '';
     const body='<strong>'+n+'</strong>'+dots+(off?'<small>休み</small>':rows.length?'<small>'+mins(minutes)+'</small><small class="day-pay">'+(pay===null?'未設定':yen(pay))+'</small>':'');
-    html+=button(body,'show-day','data-date="'+d+'" aria-label="'+d+(off?' 休み':rows.length?' 出勤 '+mins(minutes)+' 報酬目安 '+payFmt(pay)+detailCount:' 未記録')+'"','day '+status+(d===today?' today':'')+(d===detailDate?' active':''));
+    html+=button(body,'show-day','data-date="'+d+'" aria-label="'+d+(off?' 休み':rows.length?' 出勤 '+esc(stores.map(s=>s.name).join('、'))+' '+mins(minutes)+' 報酬目安 '+payFmt(pay)+detailCount:' 未記録')+'"'+background,'day '+status+(d===today?' today':'')+(d===detailDate?' active':''));
   }
   const legend=Object.entries(kinds).map(([kind,label])=>'<li>'+treatmentDot(kind)+label+'</li>').join('');
-  return '<div class="cal">'+html+'</div><ul class="day-legend" aria-label="個別施術記録の凡例">'+legend+'</ul>';
+  const storeLegend=state.stores.map(s=>'<li><span class="store-swatch" style="background:'+s.color+'" aria-hidden="true"></span>'+esc(s.name)+(s.archived?'（非表示）':'')+'</li>').join('');
+  return '<div class="cal">'+html+'</div><ul class="day-legend" aria-label="個別施術記録の凡例">'+legend+'</ul>'+
+    '<div class="store-legend"><strong>店舗別の背景色</strong><ul class="day-legend" aria-label="店舗別の背景色の凡例">'+storeLegend+'</ul></div>';
 }
 function memoMarkup(text) {return '<p class="memo">'+esc(text)+'</p>'}
 function dayDetails(d) {
@@ -918,6 +979,39 @@ function reviewScreen() {
     box(year+'年の記録',chart(year)+groupStats(annualTotals(year)))+
     box('自己ベスト','<p class="sub">施術ログ＋に登録した実績の上位5件です。</p>'+ranks());
 }
+const pastelColors = [
+  ['淡いブルー','#deecfb'],['淡いピンク','#fbe3ec'],['淡いグリーン','#dff2e7'],
+  ['ラベンダー','#eee5f9'],['淡いオレンジ','#f9e7d8'],['淡いイエロー','#f9edcb'],
+  ['ベージュ','#f1ebe2'],['グレー','#e9edf0'],['ミント','#d7f4e9'],
+  ['ローズ','#f8e0e8'],['アクア','#dbf1f6'],['ホワイト','#ffffff']
+];
+const pastelName = color => pastelColors.find(([,value])=>value===color)?.[0]??'カスタムカラー';
+function storeColorPicker(color) {
+  const swatch = '<span class="store-swatch" data-palette-swatch style="background:'+color+'" aria-hidden="true"></span>';
+  const preset = pastelColors.map(([label,value])=>
+    '<label class="pastel-option">'+input('storePreset','radio',value,value===color?'checked':'')+
+    '<span class="pastel-tile"><span class="pastel-sample" style="background:'+value+'" aria-hidden="true"><span>✓</span></span>'+
+    '<span>'+label+'</span></span></label>').join('');
+  return input('color','hidden',color)+
+    '<details class="store-palette"><summary>背景色 '+swatch+'<span data-palette-name>'+pastelName(color)+'</span></summary>'+
+    '<div class="palette-content"><div class="palette-preview">'+
+    '<div class="day work" data-palette-preview style="--shift-background:'+color+'" aria-hidden="true"><strong>15</strong>'+
+    '<span class="day-dots">'+Object.keys(kinds).map(treatmentDot).join('')+'</span><small>60分</small><small class="day-pay">2,380円</small></div>'+
+    '<div><strong>カレンダープレビュー</strong><div class="sub">日付・施術時間・報酬の表示例</div></div></div>'+
+    '<fieldset class="pastel-grid"><legend>パステルカラー</legend>'+preset+'</fieldset>'+
+    '<details class="palette-custom"><summary>カスタムカラー</summary>'+
+    field('好きな色を選ぶ',input('customStoreColor','color',color))+
+    '<p class="sub">濃い色は淡く調整され、プレビューと同じ色で保存されます。</p></details></div></details>';
+}
+function previewStoreColor(form,value) {
+  if(!form||!storeColorOK(value))return;
+  const effective=storeBackground(value);
+  form.elements.color.value=effective;
+  form.querySelector('[data-palette-preview]').style.setProperty('--shift-background',effective);
+  form.querySelector('[data-palette-swatch]').style.background=effective;
+  form.querySelector('[data-palette-name]').textContent=pastelName(effective);
+  for(const radio of form.querySelectorAll('input[name="storePreset"]'))radio.checked=radio.value===effective;
+}
 function storeManagement() {
   const activeCount=activeStores(state).length;
   const stores=state.stores.map(s=>{
@@ -929,13 +1023,15 @@ function storeManagement() {
       : '';
     const removal=used?'':button('削除','open-store-delete',attrs+disabled,'danger');
     return '<div class="record">'+form('storeEdit',
-      field('店舗名',input('name','text',s.name,'required maxlength="60"'))+
-      '<div class="row">'+submit('名前を保存')+visibility+removal+
+      field('店舗名',input('name','text',s.name,'required maxlength="60"'))+storeColorPicker(s.color)+
+      '<div class="row">'+submit('名前・色を保存')+visibility+removal+
       (s.archived?'<span class="sub">非表示</span>':'')+'</div>',attrs)+'</div>';
   }).join('');
   return stores+
     '<p class="sub">入力で選べる店舗を1つ以上残してください。非表示にした店舗の過去の記録は、月間記録で確認できます。</p>'+
-    form('storeEdit',field('追加する店舗名',input('name','text','','required maxlength="60"'))+submit('店舗を追加'))+
+    '<p class="sub">背景色は過去の記録にも反映します。濃い色は丸と文字が見えるように淡く調整します。</p>'+
+    form('storeEdit',field('追加する店舗名',input('name','text','','required maxlength="60"'))+
+      storeColorPicker(defaultStoreColor('',state.stores.length))+submit('店舗を追加'))+
     '<dialog id="store-delete-dialog" aria-labelledby="store-delete-title"><h2 id="store-delete-title">店舗の削除</h2>'+
     '<div class="stack"><p id="store-delete-message"></p><div class="row">'+
     button('キャンセル','cancel-store-delete','autofocus')+
@@ -1016,7 +1112,7 @@ function settingsScreen() {
       '<p>まとめ入力では、税込基本施術売上は「個別に入力した料金の合計 ＋ 残り時間の概算（初期設定は税込3,600円／60分）」です。個別分は合計施術時間に含まれ、二重に足しません。</p>'+
       '<p>報酬は税込基本施術売上を基に計算し、指名・オプション報酬を加え、利用料・材料費を引きます。振り返り・目標用の売上は税込基本施術売上÷1.10で、指名料・オプション料金は含みません。</p>'+
       '<p>顧客の名前・電話番号などはメモに入れないでください。記録は端末のブラウザに保存されます。機種変更・ブラウザ変更時はJSONで引き継いでください。</p>','guide')+
-    '<p class="sub"><a href="https://blackpepper-bside.github.io/#privacy">プライバシーポリシー</a></p>'+'<p class="sub">© 2026 B面（Bside）｜<a href="https://blackpepper-bside.github.io/terms.html">利用規約</a></p>'+'<p class="sub version">施術ログ＋ Ver.1.6.1 ｜ B面</p>';
+    '<p class="sub"><a href="https://blackpepper-bside.github.io/#privacy">プライバシーポリシー</a></p>'+'<p class="sub">© 2026 B面（Bside）｜<a href="https://blackpepper-bside.github.io/terms.html">利用規約</a></p>'+'<p class="sub version">施術ログ＋Free Ver.1.7.1</p>';
 }
 function render() {
   const openedEntry=[...app.querySelectorAll('.entry-panel details[open]')].map(el=>{
@@ -1320,12 +1416,16 @@ function submitForm(f) {
       return changeState(next=>{for(const k of Object.keys(payFields))next.settings[k]=Number(vals[k]);});
     case 'rateForm':
       return changeState(next=>{next.rates[vals.rateMonth]=Number(vals.rate);},'月の利用料率を保存しました');
-    case 'storeEdit':
-      check(vals.name.trim(),'店舗名を入力してください。');
+    case 'storeEdit': {
+      const name=vals.name.trim();
+      check(name,'店舗名を入力してください。');
+      check(storeColorOK(vals.color),'カレンダーの背景色を指定してください。');
+      const color=storeBackground(vals.color);
       return changeState(next=>{
-        if(f.dataset.id)next.stores.find(s=>s.id===f.dataset.id).name=vals.name.trim();
-        else next.stores.push({id:uid(),name:vals.name.trim()});
-      });
+        if(f.dataset.id)Object.assign(next.stores.find(s=>s.id===f.dataset.id),{name,color});
+        else next.stores.push({id:uid(),name,color});
+      },'店舗名と背景色を保存しました');
+    }
     case 'optionEdit':
       check(vals.name.trim(),'オプション名を入力してください。');
       return changeState(next=>{
@@ -1469,6 +1569,7 @@ app.addEventListener('click',ev=>{
   try {handler(b.closest('[data-entry]'),b.closest('[data-detail]'),b.dataset.action,b)} catch(e){notice(e.message,true)}
 });
 app.addEventListener('input',ev=>{
+  if(ev.target.name==='customStoreColor')previewStoreColor(ev.target.form,ev.target.value);
   if(tab==='entry'&&ev.target.matches('input,select,textarea'))editInput(ev.target);
 });
 app.addEventListener('focusout',ev=>{
@@ -1491,6 +1592,11 @@ app.addEventListener('change',ev=>{
     case 'rateMonth':if(validMonth(el.value)){rateMonth=el.value;render();}break;
     case 'historyMonth':if(validMonth(el.value)){historyMonth=el.value;render();}break;
     case 'chartMetric':chartMetric=el.value;render();break;
+    case 'storePreset':
+      previewStoreColor(el.form,el.value);
+      el.form.elements.customStoreColor.value=el.value;
+      break;
+    case 'customStoreColor':previewStoreColor(el.form,el.value);break;
     case 'restore':case 'legacy':void importFile(el);break;
     case 'charge': {
       const card=el.closest('[data-detail]');
