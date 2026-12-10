@@ -221,6 +221,10 @@ dialog::backdrop { background: #192b407a; }
 .campaign-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px; }
 #campaign-dialog { width: min(410px, calc(100% - 28px)); }
 
+
+#rate-dialog .results { margin-bottom: 12px; }
+#rate-dialog .results dd { white-space: normal; overflow-wrap: anywhere; }
+
 </style>
 </head>
 <body>
@@ -288,7 +292,13 @@ function optionalSum(values) {
 }
 const completeSum = values => values.includes(null)?null:sum(values,v=>v);
 const uid = () => crypto.randomUUID?.() ?? 'r'+Date.now().toString(36)+Math.random().toString(36).slice(2);
-const legacyOptions = () => [{id:'mattress',name:'プレミアムマットレス',share:0}];
+const standardOptions = [
+  {id:'mattress',name:'プレミアムマットレス',share:165,sale:330,feeRate:50},
+  {id:'face-pillow',name:'フェイスマクラ',share:110,sale:220,feeRate:50}
+];
+const optionFee = o => o.sale === undefined ? 0 : o.sale*o.feeRate/100;
+const optionShare = o => o.sale === undefined ? o.share : o.sale-optionFee(o);
+const roundSettlementFee = value => Math.ceil(Number((value/10).toFixed(10)))*10;
 const storePalette = ['#deecfb','#fbe3ec','#dff2e7','#f9edcb','#eee5f9','#f9e7d8'];
 const storeColorOK = value => typeof value==='string' && value.length===7 && /^#[0-9a-f]{6}$/i.test(value);
 function defaultStoreColor(name,index) {
@@ -309,10 +319,10 @@ function storeBackground(value) {
   return '#'+blend(high).map(c=>c.toString(16).padStart(2,'0')).join('');
 }
 function initialState() {
-  return {format:STORAGE_KEY,version:1,stores:[{id:'store1',name:'店舗A',color:storePalette[0]}],settings:{base:3600,facility:212,material:108,personal:0,gender:0,options:legacyOptions()},rates:{},days:{},deposits:{},history:{},carry:null,goals:[],showGoals:true,holidays:[0,6],holidayDates:[],hidden:[],campaigns:[]};
+  return {format:STORAGE_KEY,version:1,stores:[{id:'store1',name:'店舗A',color:storePalette[0]}],settings:{base:3600,facility:212,material:108,personal:0,gender:0,options:structuredClone(standardOptions)},rates:{},days:{},deposits:{},history:{},carry:null,goals:[],showGoals:true,holidays:[0,6],holidayDates:[],hidden:[],campaigns:[]};
 }
 function snapshot(state,date) {
-  return {...structuredClone(state.settings),rate:state.rates[date.slice(0,7)]??null};
+  return {...structuredClone(state.settings),settlement:true,rate:state.rates[date.slice(0,7)]??null};
 }
 const activeStores = state => state.stores.filter(store=>!store.archived);
 const storeHasRecords = (state,id) => Object.values(state.days).some(day=>day.entries.some(entry=>entry.store===id));
@@ -337,11 +347,16 @@ function entryTotals(e) {
   const estimated=Math.max(0,count.minutes-actualMinutes)*e.pay.base/60;
   const gross=actual+estimated;
   const source=!count.minutes&&!actualItems.length?'none':actualItems.length?(actualMinutes===count.minutes?'actual':'mixed'):'estimate';
-  const options=sum(e.pay.options,o=>(count.counts[o.id]??0)*o.share);
+  const options=sum(e.pay.options,o=>(count.counts[o.id]??0)*optionShare(o));
+  const optionSystem=sum(e.pay.options,o=>(count.counts[o.id]??0)*optionFee(o));
+  const optionIncomplete=e.pay.options.some(o=>o.sale===undefined && count.counts[o.id]>0);
+  const genderSales=count.gender*e.pay.gender;
+  const settlement=e.pay.settlement===true;
   const facility=count.minutes/60*e.pay.facility;
   const material=count.minutes/60*e.pay.material;
   const personalPay=count.personal*e.pay.personal;
-  const genderPay=count.gender*e.pay.gender;
+  const genderPay=settlement?0:genderSales;
+  const genderSystem=settlement?genderSales:0;
   const system=e.pay.rate===null?null:gross*e.pay.rate/100;
   const pay=system===null?null:gross*(1-e.pay.rate/100)-facility-material+personalPay+genderPay+options;
   const work=e.work.mode==='total'?e.work.total:(clock(e.work.start)&&clock(e.work.end)?Math.max(0,clockSpan(e.work.start,e.work.end)-e.work.breaks):null);
@@ -350,7 +365,7 @@ function entryTotals(e) {
   return {minutes:count.minutes,personal:count.personal,gender:count.gender,
     personalMinutes:count.personalMinutes??(personalMissing&&!detail.personal?null:detail.personalMinutes),
     genderMinutes:count.genderMinutes??(genderMissing&&!detail.gender?null:detail.genderMinutes),
-    personalMissing,genderMissing,counts:count.counts,actual,estimated,gross,net:gross/1.1,source,options,facility,material,personalPay,genderPay,system,pay,work};
+    personalMissing,genderMissing,counts:count.counts,actual,estimated,gross,net:gross/1.1,source,options,facility,material,personalPay,genderPay,system,optionSystem,genderSystem,optionIncomplete,settlement,pay,work};
 }
 function defaultHolidaySales(date) {
   const day=weekday(date);
@@ -374,12 +389,28 @@ function groupTotals(rows,offDays=0) {
     net:sum(rows,r=>r.net),holiday:sum(rows,r=>r.holiday?r.net:0),pay:completeSum(rows.map(r=>r.pay)),
     workDays:new Set(rows.map(r=>r.date)).size,offDays,records:rows.length};
 }
+function settlementTotals(rows) {
+  const active=rows.filter(row=>row.settlement);
+  const rawTreatment=sum(active,row=>row.system??0);
+  const rawOptions=sum(active,row=>row.optionSystem);
+  const treatment=roundSettlementFee(rawTreatment);
+  const options=roundSettlementFee(rawOptions);
+  const gender=sum(active,row=>row.genderSystem);
+  const legacyTreatment=sum(rows.filter(row=>!row.settlement),row=>row.system??0);
+  const incomplete=rows.some(row=>row.system===null||row.optionIncomplete||(!row.settlement&&row.gender>0));
+  return {treatment:treatment+legacyTreatment,options,gender,
+    total:treatment+legacyTreatment+options+gender,
+    incomplete,adjustment:treatment-rawTreatment+options-rawOptions};
+}
 function monthTotals(state,month,store='') {
   const days=Object.entries(state.days).filter(([date])=>date.startsWith(month));
   if(!days.length&&!store&&own(state.history,month)) {
     return {...state.history[month],historic:true,work:null,utilization:null,workMissing:0,records:1};
   }
-  return groupTotals(days.flatMap(([date,day])=>dailyRows(state,date,day,store)),store?0:days.filter(([,d])=>d.status==='off').length);
+  const rows=days.flatMap(([date,day])=>dailyRows(state,date,day,store));
+  const total=groupTotals(rows,store?0:days.filter(([,d])=>d.status==='off').length);
+  const fees=settlementTotals(rows);
+  return {...total,fees,pay:total.pay===null?null:total.pay-fees.adjustment};
 }
 const allMonths = state => [...new Set([...Object.keys(state.history),...Object.keys(state.days).map(d=>d.slice(0,7))])].sort();
 function goalProgress(state,g) {
@@ -413,9 +444,10 @@ function validateSettings(s,withRate=false) {
   const ids=new Set();
   for(const o of s.options) {
     check(obj(o)&&idOK(o.id)&&!ids.has(o.id)&&textOK(o.name)&&o.name.trim()&&finite(o.share));
+    check(o.sale===undefined&&o.feeRate===undefined || finite(o.sale)&&finite(o.feeRate,0,100));
     ids.add(o.id);
   }
-  if(withRate)check(nullable(s.rate,v=>finite(v,0,100)));
+  if(withRate)check(nullable(s.rate,v=>finite(v,0,100))&&(s.settlement===undefined||s.settlement===true));
 }
 function validateEntry(e,stores) {
   check(obj(e)&&stores.includes(e.store)&&['summary','detail'].includes(e.mode));
@@ -475,13 +507,14 @@ function migrateLegacy(raw,holidayRules=initialState()) {
   check(obj(raw)&&(raw.version===1||raw.version===undefined)&&Array.isArray(raw.stores)&&raw.stores.length>0&&obj(raw.settings)&&obj(raw.rates)&&obj(raw.days),'通常版の施術ログから書き出したJSONを選んでください。');
   const s=initialState();
   s.stores=structuredClone(raw.stores);
+  s.settings.options=[{id:'mattress',name:'プレミアムマットレス',share:0}];
   for(const k of Object.keys(payFields)) {
     check((typeof raw.settings[k]==='number'||typeof raw.settings[k]==='string')&&String(raw.settings[k]).trim()!==''&&finite(Number(raw.settings[k])));
     s.settings[k]=Number(raw.settings[k]);
   }
   if(raw.settings.mattress!==undefined) {
     check(finite(Number(raw.settings.mattress)));
-    s.settings.options[0].share=Number(raw.settings.mattress);
+    s.settings.options[0]={id:'mattress',name:'プレミアムマットレス',share:Number(raw.settings.mattress)};
   }
   for(const [m,v] of Object.entries(raw.rates)) {
     check(validMonth(m));
@@ -493,6 +526,7 @@ function migrateLegacy(raw,holidayRules=initialState()) {
       check(obj(o)&&idOK(o.store));
       if(!s.stores.some(store=>store.id===o.store))s.stores.push({id:o.store,name:'旧店舗（'+o.store+'）'});
       const entry=blankEntry(s,date,o.store);
+      delete entry.pay.settlement;
       const oldClock = v => {
         if(!v)return '';
         const m=/^(\d{1,2}):?(\d{2})$/.exec(v);
@@ -796,7 +830,7 @@ function monthlyPayLines(total) {
       const target=option.id==='mattress'||option.name==='プレミアムマットレス'?mattress:
         (extras.get(option.name)??{count:0,pay:0});
       target.count+=count;
-      target.pay+=count*option.share;
+      target.pay+=count*optionShare(option);
       if(target!==mattress)extras.set(option.name,target);
     }
   });
@@ -814,8 +848,7 @@ function amountBlock(label,value) {
 function monthScreen() {
   const total=monthTotals(state,month,filterStore);
   const dep=state.deposits[month]??{amount:null,date:''};
-  const systemFees=Object.entries(state.days).filter(([d])=>d.startsWith(month))
-    .flatMap(([d,day])=>dailyRows(state,d,day,filterStore)).map(row=>row.system);
+  const fees=total.fees;
   const goals=state.showGoals?state.goals.filter(g=>g.from<=endOfMonth(month)&&g.to>=month+'-01'):[];
   const historyNote=total.historic?'過去実績として登録した月合計です。':
     !filterStore&&own(state.history,month)?'この月は日別記録を集計しています。':'';
@@ -828,14 +861,18 @@ function monthScreen() {
     '<h2 class="sr-only">月間集計</h2><p class="month-label">'+monthLabel(month)+(filterStore?' ／ '+esc(nameOf(filterStore)):'')+'</p>'+
     '<div class="month-headlines">'+amountBlock('合計施術時間',hours(total.minutes))+amountBlock('報酬目安',total.historic?yen(total.pay):payFmt(total.pay))+'</div>'+
     (historyNote?'<p class="sub">'+historyNote+'</p>':'')+
-    monthlyPayLines(total)+'</section>'+
+    monthlyPayLines(total)+(fees&&total.records?fold(
+      'システム利用料合計　'+yen(fees.total)+(fees.incomplete?'（確認できた分）':''),
+      lines([['施術システム利用料',yen(fees.treatment)],['オプションシステム利用料',yen(fees.options)],
+        ['男女指定システム利用料',yen(fees.gender)],['システム利用料合計',yen(fees.total)]])+
+        (fees.incomplete?'<p class="sub">料率未設定や、報酬額のみで登録された項目の利用料は集計できません。</p>':''),
+      'settlement-fees',true):'')+'</section>'+
     box('月間カレンダー',calendar())+
     (showingDay?dayDetails(detailDate):'')+
     box('追加実績',fold('指名時間・勤務時間・売上',lines([
       ['個人指名時間',recordedHours(total.personalMinutes,total.personalMissing)],['性別指名時間',recordedHours(total.genderMinutes,total.genderMissing)],
       ['実際の勤務時間',recordedHours(total.work,total.workMissing)],['稼働率',total.utilization===null?'未記録':num(100*total.utilization,1)+'%'+(total.workMissing?'（記録分）':'')],
-      ['施術売上（税抜）',yen(total.net)],['休日施術売上（税抜）',yen(total.holiday)],
-      ...(systemFees.length?[['システム利用料',yen(completeSum(systemFees))]]:[])
+      ['施術売上（税抜）',yen(total.net)],['休日施術売上（税抜）',yen(total.holiday)]
     ])+(total.workMissing?'<p class="sub">稼働率は勤務時間を入力した店舗枠で集計しています。勤務時間が未記録の店舗枠 '+total.workMissing+'件</p>':''),'extra-actual',true)+
     (goals.length?fold('マイ目標','<div class="stack">'+(filterStore?'<p class="sub">マイ目標は全店舗の実績を集計します。</p>':'')+goals.map(goalCard).join('')+'</div>','month-goals',true):'')+
     (!filterStore?fold('実際の入金',form('depositForm',
@@ -1045,7 +1082,10 @@ function storeForChange(id) {
 }
 function optionForm(o) {
   return form('optionEdit','<div class="split">'+field('オプション名',input('name','text',o?.name,'required maxlength="60"'))+
-    field('報酬（円／件）',numeric('share',o?.share,1e9,'any','required'))+'</div><div class="row">'+submit(o?'変更を保存':'追加')+
+    field('報酬のみで登録する場合（円／件）',numeric('share',o?.sale===undefined?o?.share:null,1e9,'any'))+'</div>'+
+    '<div class="split">'+field('売上単価（円／件）',numeric('sale',o?.sale,1e9,'any'))+
+    field('利用料率（%）',numeric('feeRate',o?.feeRate,100,'any'))+'</div>'+
+    (o?.sale!==undefined?'<p class="sub">控除後の報酬 '+yen(optionShare(o))+'／件</p>':'')+'<div class="row">'+submit(o?'変更を保存':'追加')+
     (o?button('今後の入力欄から外す','remove-option','data-id="'+o.id+'"','danger'):'')+'</div>',o?'data-id="'+o.id+'"':'');
 }
 function goalEditor(g) {
@@ -1057,6 +1097,79 @@ function goalEditor(g) {
 function disclosure(title,content,key) {
   return '<details class="panel" data-setting="'+key+'"><summary>'+title+'</summary>'+content+'</details>';
 }
+let ratePreview=null, rateUndo=null;
+function planRateChange(month,rate,missingOnly,includeSettlement=false) {
+  check(validMonth(month)&&finite(rate,0,100),'対象月と0〜100％の料率を確認してください。');
+  const next=structuredClone(state);
+  const counts=new Map();
+  let total=0;
+  let optionsChanged=0;
+  for(const [date,day] of Object.entries(next.days)) {
+    if(!date.startsWith(month)||day.status!=='work')continue;
+    for(const entry of day.entries) {
+      const before=entry.pay.rate;
+      if(missingOnly&&before!==null)continue;
+      const recorded=entryTotals(entry).counts;
+      let changed=includeSettlement&&!entry.pay.settlement;
+      if(includeSettlement) {
+        entry.pay.settlement=true;
+        entry.pay.options=entry.pay.options.map(option=>{
+          const current=next.settings.options.find(o=>o.id===option.id&&o.sale!==undefined);
+          if(!current||!(recorded[option.id]>0)||option.sale===current.sale&&option.feeRate===current.feeRate)return option;
+          optionsChanged++;
+          changed=true;
+          return {...option,sale:current.sale,feeRate:current.feeRate,share:optionShare(current)};
+        });
+      }
+      if(before===rate&&!changed)continue;
+      counts.set(before,(counts.get(before)??0)+1);
+      entry.pay.rate=rate;
+      total++;
+    }
+  }
+  check(total,'料率を変更する記録がありません。');
+  next.rates[month]=rate;
+  return {before:state,next,month,rate,counts,total,optionsChanged};
+}
+function showRatePreview(f,mode) {
+  const vals=new FormData(f);
+  check(vals.get('rate')!=='','システム利用料率を入力してください。');
+  const p=planRateChange(vals.get('rateMonth'),Number(vals.get('rate')),mode==='missing',mode==='settlement');
+  const rateLabel=value=>value===null?'未設定':num(value,10)+'%';
+  const before=[...p.counts].map(([value,count])=>rateLabel(value)+'（'+count+'件）').join('、');
+  const pay=s=>payFmt(monthTotals(s,p.month).pay);
+  const fee=s=>{
+    const fees=monthTotals(s,p.month).fees;
+    return yen(fees?.total??null)+(fees?.incomplete?'（確認できた分）':'');
+  };
+  const dialog=$('rate-dialog');
+  dialog.innerHTML='<h2 id="rate-dialog-title">料率の一括再計算を確認</h2>'+
+    lines([['対象月',monthLabel(p.month)],['対象記録（店舗枠）',qty(p.total)],['変更前の料率',before],['変更後の料率',rateLabel(p.rate)],
+      ['月間報酬目安・変更前',pay(p.before)],['月間報酬目安・変更後',pay(p.next)],
+      ['利用料合計・変更前',fee(p.before)],['利用料合計・変更後',fee(p.next)]])+
+    (mode==='settlement'?'<p class="sub">男女指定の報酬は0円になります。売上と利用料率を現在の設定で指定したオプションのみ更新します（'+p.optionsChanged+'件）。</p>':'')+
+    '<div class="row">'+button('一括適用・再計算','rate-apply','','primary')+button('キャンセル','rate-cancel')+'</div>';
+  ratePreview=p;
+  dialog.showModal();
+}
+function applyRatePreview() {
+  const p=ratePreview;
+  check(p&&p.before===state&&$('rate-dialog')?.open,'もう一度プレビューを開いてください。');
+  persist(p.next);
+  rateUndo={previous:p.before,applied:state};
+  ratePreview=null;
+  render();
+  notice('料率を一括適用しました');
+  app.querySelector('[data-action="rate-undo"]')?.focus();
+}
+function undoRateUpdate() {
+  check(rateUndo?.applied===state,'取り消せる再計算がありません。');
+  persist(rateUndo.previous);
+  rateUndo=null;
+  render();
+  notice('再計算を取り消しました');
+}
+
 function settingsScreen() {
   const rate=state.rates[rateMonth];
   const hist=state.history[historyMonth];
@@ -1066,14 +1179,21 @@ function settingsScreen() {
   return heading('設定')+
     box('報酬設定',form('payForm',
       settingField('base')+'<div class="split">'+settingField('facility')+settingField('material')+'</div>'+
-      '<h3>指名報酬（1件あたり）</h3><div class="split">'+settingField('personal')+settingField('gender')+'</div>'+
+      '<h3>指名報酬（1件あたり）</h3><div class="split">'+settingField('personal')+field('男女指定の売上単価（円／件・報酬0円）',numeric('gender',state.settings.gender,1e9,'any','required'))+'</div>'+
       '<p class="sub">変更は新しい店舗枠に適用します。保存済みの報酬は記録時の単価で計算します。</p>'+submit('単価を保存'))+
       form('rateForm','<h3>月別システム利用料率</h3><div class="split">'+field('対象月',monthInput('rateMonth',rateMonth))+
         field('優待適用後のシステム利用料率（%）',numeric('rate',rate,100,'any','required'))+'</div>'+submit('月の利用料率を保存')+
-        (missing?'<p class="sub">料率未設定の店舗枠 '+missing+'件</p>'+button('未設定の既存記録に、この月の料率を適用','apply-rate'):''),
-        'style="border-top:1px solid var(--rule);padding-top:12px"'))+
+        '<p class="sub">料率の保存は今後の入力に適用されます。保存済みの日報は、一括再計算の確定時に更新します。</p>'+
+        '<div class="row"><button type="submit" name="rateMode" value="all">一括再計算を確認</button>'+
+        (missing?'<button type="submit" name="rateMode" value="missing">未設定分だけ再計算を確認</button>':'')+
+        '<button type="submit" name="rateMode" value="settlement">オプション・男女指定を含む再計算を確認</button></div>'+
+        (rateUndo?.applied===state?button('直前の再計算を取り消す','rate-undo'):''),
+        'style="border-top:1px solid var(--rule);padding-top:12px"')+
+      '<dialog id="rate-dialog" aria-labelledby="rate-dialog-title"></dialog>')+
     box('店舗管理',storeManagement(),'stores-settings')+
     disclosure('オプション設定',
+      '<p class="sub">報酬だけの登録は入力額をそのまま使います。売上単価と利用料率を登録すると控除後の報酬を計算します。</p>'+
+      form('standardOptions',submit('マットレス330円・フェイスマクラ220円の標準設定を適用'))+
       state.settings.options.map(o=>'<div class="record">'+optionForm(o)+'</div>').join('')+
       '<details><summary>＋ オプションを追加</summary>'+optionForm()+'</details>','options')+
     disclosure('マイ目標',form('goalDisplayForm',
@@ -1112,7 +1232,7 @@ function settingsScreen() {
       '<p>まとめ入力では、税込基本施術売上は「個別に入力した料金の合計 ＋ 残り時間の概算（初期設定は税込3,600円／60分）」です。個別分は合計施術時間に含まれ、二重に足しません。</p>'+
       '<p>報酬は税込基本施術売上を基に計算し、指名・オプション報酬を加え、利用料・材料費を引きます。振り返り・目標用の売上は税込基本施術売上÷1.10で、指名料・オプション料金は含みません。</p>'+
       '<p>顧客の名前・電話番号などはメモに入れないでください。記録は端末のブラウザに保存されます。機種変更・ブラウザ変更時はJSONで引き継いでください。</p>','guide')+
-    '<p class="sub">© 2026 B面（Bside）｜<a href="https://blackpepper-bside.github.io/terms.html">利用規約</a></p>'+'<p class="sub version">施術ログ＋ Ver.1.7.1</p>';
+    '<p class="sub">© 2026 B面（Bside）｜<a href="https://blackpepper-bside.github.io/terms.html">利用規約</a></p>'+'<p class="sub version">施術ログ＋ Ver.1.9</p>';
 }
 function render() {
   const openedEntry=[...app.querySelectorAll('.entry-panel details[open]')].map(el=>{
@@ -1324,17 +1444,9 @@ function handler(entry,card,key,b) {
       month=b.dataset.key.slice(0,7);detailDate=b.dataset.key.length===10?b.dataset.key:'';filterStore='';go('month');
       if(detailDate)$('selected-day')?.scrollIntoView({block:'start'});
       return;
-    case 'apply-rate':{
-      const rate=state.rates[rateMonth];
-      check(rate!==undefined,'この月の利用料率を先に保存してください。');
-      if(!confirm('この月の料率が未設定の記録に '+num(rate,4)+'% を適用しますか？'))return;
-      changeState(next=>{
-        for(const [d,day] of Object.entries(next.days))if(d.startsWith(rateMonth)) {
-          for(const e of day.entries)if(e.pay.rate===null)e.pay.rate=rate;
-        }
-      },'未設定の記録に料率を適用しました');
-      return;
-    }
+    case 'rate-apply':applyRatePreview();return;
+    case 'rate-cancel':$('rate-dialog').close();ratePreview=null;return;
+    case 'rate-undo':undoRateUpdate();return;
     case 'remove-option':
       if(confirm('このオプションを今後の入力欄から外しますか？'))changeState(next=>{next.settings.options=next.settings.options.filter(o=>o.id!==b.dataset.id)});
       return;
@@ -1403,7 +1515,7 @@ function handler(entry,card,key,b) {
   dirty=true;
   render();
 }
-function submitForm(f) {
+function submitForm(f,submitter) {
   const fd=new FormData(f);
   const vals=Object.fromEntries(fd);
   switch(f.dataset.form) {
@@ -1415,6 +1527,8 @@ function submitForm(f) {
     case 'payForm':
       return changeState(next=>{for(const k of Object.keys(payFields))next.settings[k]=Number(vals[k]);});
     case 'rateForm':
+      if(submitter?.value)return showRatePreview(f,submitter.value);
+      check(validMonth(vals.rateMonth)&&vals.rate!==''&&finite(Number(vals.rate),0,100),'対象月と0〜100％の料率を確認してください。');
       return changeState(next=>{next.rates[vals.rateMonth]=Number(vals.rate);},'月の利用料率を保存しました');
     case 'storeEdit': {
       const name=vals.name.trim();
@@ -1426,14 +1540,30 @@ function submitForm(f) {
         else next.stores.push({id:uid(),name,color});
       },'店舗名と背景色を保存しました');
     }
-    case 'optionEdit':
+    case 'standardOptions':
+      return changeState(next=>{
+        for(const preset of standardOptions) {
+          const existing=next.settings.options.find(o=>o.name.normalize('NFKC').replace(/\s/g,'')===preset.name);
+          if(existing)Object.assign(existing,{sale:preset.sale,feeRate:preset.feeRate,share:preset.share});
+          else next.settings.options.push({...preset,id:next.settings.options.some(o=>o.id===preset.id)?uid():preset.id});
+        }
+      },'今後の入力用に標準設定を保存しました');
+    case 'optionEdit': {
       check(vals.name.trim(),'オプション名を入力してください。');
+      const grossMode=vals.sale!==''||vals.feeRate!=='';
+      check(grossMode?vals.share===''&&vals.sale!==''&&vals.feeRate!=='':vals.share!=='',
+        '報酬額のみ、または売上単価と利用料率のどちらかを入力してください。');
       return changeState(next=>{
         const item={id:f.dataset.id??uid(),name:vals.name.trim(),share:Number(vals.share)};
+        if(grossMode) {
+          Object.assign(item,{sale:Number(vals.sale),feeRate:Number(vals.feeRate)});
+          item.share=optionShare(item);
+        }
         const idx=next.settings.options.findIndex(o=>o.id===item.id);
         if(idx>=0)next.settings.options[idx]=item;
         else next.settings.options.push(item);
       });
+    }
     case 'goalDisplayForm':
       return changeState(next=>{next.showGoals=fd.has('showGoals');});
     case 'campaignEdit':{
@@ -1608,7 +1738,7 @@ app.addEventListener('change',ev=>{
 });
 app.addEventListener('submit',ev=>{
   ev.preventDefault();
-  try {submitForm(ev.target);} catch(e){notice(e.message,true)}
+  try {submitForm(ev.target,ev.submitter);} catch(e){notice(e.message,true)}
 });
 window.addEventListener('focus',refreshCampaignDate);
 setInterval(refreshCampaignDate,60000);
